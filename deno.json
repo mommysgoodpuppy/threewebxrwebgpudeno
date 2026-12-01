@@ -25,7 +25,9 @@
     "iwer": "./submodules/iwer/packages/iwer/src/index.ts",
     "iwer/": "./submodules/iwer/packages/iwer/src/",
     "fs": "node:fs",
-    "meshline": "npm:meshline@3.3.1"
+    // meshline has no "exports": a bare import picks its CommonJS build, which require()s a
+    // second, CommonJS copy of three (THREE_CJS_DEPRECATED). Use its ESM build.
+    "meshline": "npm:meshline@3.3.1/dist/index.js"
   },
   "tasks": {
     "build": "deno bundle --minify -o r3f.js r3f.tsx && deno compile -A --unstable-webgpu --include ./SDL2.dll ./r3f.js",
