@@ -25,7 +25,7 @@
     "iwer": "./submodules/iwer/packages/iwer/src/index.ts",
     "iwer/": "./submodules/iwer/packages/iwer/src/",
     "fs": "node:fs",
-    "meshline": "../../node_modules/meshline/dist/index.js"
+    "meshline": "npm:meshline@3.3.1"
   },
   "tasks": {
     "build": "deno bundle --minify -o r3f.js r3f.tsx && deno compile -A --unstable-webgpu --include ./SDL2.dll ./r3f.js",
