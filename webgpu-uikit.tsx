@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three/webgpu";
 import {
   Container as UIKitContainer,
@@ -58,10 +58,13 @@ export const Text = forwardRef<any, TextProps>(function Text({
 }: TextProps, forwardedRef) {
   const text = String(children ?? "");
   const key = `${font}\u0000${fontSize}\u0000${textAlign}\u0000${text}`;
-  // Measure now if the font has loaded. A hidden <Activity> runs no effects, and a visible mount
-  // would lay out at the estimate below for one frame before the effect measured it, flashing at
-  // the estimate's size. The effect is the fallback for a font that is still loading.
-  const [measured, setMeasured] = useState<{
+  // Measure synchronously on every render once the font is loaded so dynamic text changes (e.g.
+  // hover tooltips) never render a frame with the previous string's Content box dimensions.
+  const syncMetrics = useMemo(
+    () => measureMsdfTextNow(text, fontSize, undefined, textAlign, font),
+    [font, fontSize, text, textAlign],
+  );
+  const [asyncMeasured, setAsyncMeasured] = useState<{
     key: string;
     metrics: {
       width: number;
@@ -69,46 +72,43 @@ export const Text = forwardRef<any, TextProps>(function Text({
       bounds: { minX: number; maxX: number; minY: number; maxY: number };
       scale: number;
     };
-  }>(() => {
-    const now = measureMsdfTextNow(text, fontSize, undefined, textAlign, font);
-    return now ? { key, metrics: now } : {
-      key: "",
-      metrics: {
-        width: Math.max(1, text.length * fontSize * 0.6),
-        height: fontSize,
-        bounds: { minX: 0, maxX: fontSize, minY: -fontSize, maxY: 0 },
-        scale: fontSize / 84,
-      },
-    };
-  });
-  const metrics = measured.metrics;
-  const measuredKey = measured.key;
+  } | null>(null);
 
   useEffect(() => {
-    if (measuredKey === key) return;
+    if (syncMetrics != null || asyncMeasured?.key === key) return;
     let cancelled = false;
     measureMsdfText(text, fontSize, undefined, textAlign, font).then((nextMetrics) => {
       if (!cancelled) {
-        setMeasured({ key, metrics: nextMetrics });
+        setAsyncMeasured({ key, metrics: nextMetrics });
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [font, fontSize, key, measuredKey, text, textAlign]);
+  }, [asyncMeasured?.key, font, fontSize, key, syncMetrics, text, textAlign]);
+
+  const metrics = syncMetrics ??
+    (asyncMeasured?.key === key ? asyncMeasured.metrics : {
+      width: Math.max(1, text.length * fontSize * 0.6),
+      height: fontSize,
+      bounds: { minX: 0, maxX: fontSize, minY: -fontSize, maxY: 0 },
+      scale: fontSize / 84,
+    });
 
   // uikit's Content wires its child's transform and bounding box in `notifyAncestorsChanged`, which
   // it defers to a `setTimeout(0)` after a child is added and never reruns when the child's
-  // geometry is rebuilt. A fresh label drew for a frame or more with the glyph mesh's raw
-  // transform (oversized and out of place), and new text in place kept the old text's box,
-  // stretched. Notify before the next frame on mount and on every change of what is drawn.
+  // geometry is rebuilt. Notify both in layout (before the next frame) and after commit (once
+  // Content's `useSetup` effect has applied any updated width/height props).
   const contentRef = useRef<{ notifyAncestorsChanged?: () => void } | null>(null);
   useLayoutEffect(() => {
     contentRef.current?.notifyAncestorsChanged?.();
   }, [key, metrics]);
+  useEffect(() => {
+    contentRef.current?.notifyAncestorsChanged?.();
+  }, [key, metrics]);
 
-  const width = Math.max(1, Math.ceil(metrics.width));
-  const height = Math.max(1, Math.ceil(metrics.height));
+  const width = Math.max(1, metrics.width);
+  const height = Math.max(1, metrics.height);
   const worldScale = metrics.scale * pixelSize;
   const worldWidth = width * pixelSize;
   const worldHeight = height * pixelSize;
