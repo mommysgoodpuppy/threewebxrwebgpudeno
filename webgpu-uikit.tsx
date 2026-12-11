@@ -1,5 +1,6 @@
 import React, { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three/webgpu";
+import { computed, Signal } from "@preact/signals-core";
 import {
   Container as UIKitContainer,
   type ContainerProperties as UIKitContainerProperties,
@@ -20,17 +21,44 @@ export type ContainerProps = UIKitContainerProperties & {
   backgroundOpacity?: number;
 };
 
+/** A background colour with `opacity` folded into its alpha. */
+function backgroundWithOpacity(color: unknown, opacity: number): unknown {
+  if (color == null || opacity >= 1) return color;
+  if (opacity <= 0) return "transparent";
+  if (color === "transparent") return color;
+  // Already carries an alpha of its own: leave it.
+  if (typeof color === "string" && (color.startsWith("rgba(") || /^#([0-9a-f]{4}|[0-9a-f]{8})$/i.test(color))) {
+    return color;
+  }
+  const rgb = new THREE.Color(color as THREE.ColorRepresentation);
+  const channel = (value: number) => Math.round(value * 255);
+  return `rgba(${channel(rgb.r)}, ${channel(rgb.g)}, ${channel(rgb.b)}, ${opacity})`;
+}
+
 /**
- * `backgroundOpacity` is passed through to uikit rather than aliased onto
- * `opacity`. They are different properties: `opacity` scales the whole element
- * *including its border and its children*, so an outline-only element —
- * transparent fill, visible border — rendered as nothing at all when
- * `backgroundOpacity={0}` was mapped onto it.
+ * `backgroundOpacity` is applied here, as the background colour's alpha. The vendored uikit
+ * has no such property (its panel shader takes the alpha from the colour), so passed through it
+ * was ignored: a `backgroundOpacity={0}` fill drew at full strength. It is not `opacity` either,
+ * which scales the whole element *including its border and its children*, so an outline-only
+ * element (transparent fill, visible border) would vanish. A signal colour (a spring) stays a
+ * signal.
  */
 export const Container = forwardRef<any, ContainerProps>(
-  ({ backgroundOpacity, ...props }, forwardedRef) => {
+  ({ backgroundOpacity, backgroundColor, ...props }, forwardedRef) => {
+    const opacity = backgroundOpacity ?? 1;
+    const background = useMemo(
+      () =>
+        backgroundColor instanceof Signal
+          ? computed(() => backgroundWithOpacity(backgroundColor.value, opacity))
+          : backgroundWithOpacity(backgroundColor, opacity),
+      [backgroundColor, opacity],
+    );
     return (
-      <UIKitContainer ref={forwardedRef} backgroundOpacity={backgroundOpacity} {...props} />
+      <UIKitContainer
+        ref={forwardedRef}
+        backgroundColor={background as UIKitContainerProperties["backgroundColor"]}
+        {...props}
+      />
     );
   },
 );
