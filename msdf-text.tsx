@@ -1,8 +1,6 @@
 import React, { forwardRef, useEffect, useMemo, useState } from "react";
 import { ConstructWithPropsContext } from "./uikit-r3f.tsx";
-import { Buffer } from "node:buffer";
 import * as THREE from "three/webgpu";
-import { PNG } from "pngjs";
 import { MSDFTextGeometry, MSDFTextNodeMaterial } from "./vendor/three-msdf-text-utils/index.ts";
 import type { WebXRRaythreeTextUserData } from "../../classes/webxrRaythreeUi.ts";
 
@@ -42,22 +40,43 @@ const fontAssetsPromises = new Map<MsdfFontId, Promise<MsdfFontAssets>>();
 /** Fonts already loaded, readable during render: see {@link ConstructWithPropsContext}. */
 const loadedFontAssets = new Map<MsdfFontId, MsdfFontAssets>();
 
-async function loadMsdfFontAssets(fontId: MsdfFontId): Promise<MsdfFontAssets> {
+/** A font as read: its `.fnt` JSON and the decoded atlas, RGBA, first row at the top. */
+export type MsdfFontData = { font: Record<string, unknown>; rgba: Uint8Array; width: number; height: number };
+
+let readFont = readFontFiles;
+/** Where fonts come from instead of files next to this module, such as in a browser. Set before any text. */
+export function setMsdfFontReader(reader: (fontId: MsdfFontId) => Promise<MsdfFontData>): void {
+  readFont = reader;
+}
+
+export async function readFontFiles(fontId: MsdfFontId): Promise<MsdfFontData> {
   const entry = MSDF_FONTS[fontId];
   const fontPath = new URL(entry.fnt, import.meta.url);
   const atlasPath = new URL(entry.png, import.meta.url);
 
-  const [fontText, atlasBytes] = await Promise.all([
+  // Imported here so that a browser bundle, which reads fonts its own way, never runs them.
+  const [fontText, atlasBytes, { Buffer }, { PNG }] = await Promise.all([
     Deno.readTextFile(fontPath),
     Deno.readFile(atlasPath),
+    import("node:buffer"),
+    import("pngjs"),
   ]);
 
-  const font = JSON.parse(fontText);
   const png = PNG.sync.read(Buffer.from(atlasBytes));
+  return {
+    font: JSON.parse(fontText),
+    rgba: new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength),
+    width: png.width,
+    height: png.height,
+  };
+}
+
+async function loadMsdfFontAssets(fontId: MsdfFontId): Promise<MsdfFontAssets> {
+  const { font, rgba, width, height } = await readFont(fontId);
   const atlas = new THREE.DataTexture(
-    new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength),
-    png.width,
-    png.height,
+    rgba,
+    width,
+    height,
     THREE.RGBAFormat,
     THREE.UnsignedByteType,
   );
