@@ -30,6 +30,11 @@ export const MSDF_FONTS = {
     fnt: "../../resources/fonts/material-icons/material-icons.fnt",
     png: "../../resources/fonts/material-icons/material-icons.png",
   },
+  /** As wide as Arial. */
+  arimo: {
+    fnt: "../../resources/fonts/arimo/arimo.fnt",
+    png: "../../resources/fonts/arimo/arimo.png",
+  },
 } as const;
 
 export type MsdfFontId = keyof typeof MSDF_FONTS;
